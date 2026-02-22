@@ -1,79 +1,74 @@
 <?xml version="1.0"?>
 <clickhouse>
     <!-- ============================================ -->
-    <!-- Logging Configuration                        -->
+    <!-- Profiles                                     -->
     <!-- ============================================ -->
-    <logger>
-        <level>information</level>
-        <log>/var/log/clickhouse-server/clickhouse-server.log</log>
-        <errorlog>/var/log/clickhouse-server/clickhouse-server.err.log</errorlog>
-        <size>1000M</size>
-        <count>10</count>
-    </logger>
+    <profiles>
+        <default>
+            <max_memory_usage>10000000000</max_memory_usage>
+            <use_uncompressed_cache>0</use_uncompressed_cache>
+            <load_balancing>random</load_balancing>
+        </default>
+
+        <readonly>
+            <readonly>1</readonly>
+            <max_memory_usage>5000000000</max_memory_usage>
+        </readonly>
+    </profiles>
 
     <!-- ============================================ -->
-    <!-- Network Configuration                        -->
+    <!-- Users                                        -->
     <!-- ============================================ -->
-    <listen_host>0.0.0.0</listen_host>
-    <http_port>8123</http_port>
-    <tcp_port>9000</tcp_port>
+    <users>
+        <!-- Default User (full access) -->
+        <default>
+            <password></password>
+            
+            <networks>
+                <ip>::/0</ip>
+            </networks>
+            
+            <profile>default</profile>
+            <quota>default</quota>
+        </default>
+
+        <!-- Analytics User (read-only) -->
+        <analytics>
+            <password>analytics_readonly_pass</password>
+            
+            <networks>
+                <ip>::/0</ip>
+            </networks>
+            
+            <profile>readonly</profile>
+            <quota>default</quota>
+        </analytics>
+
+        <!-- Healthcheck User -->
+        <healthcheck>
+            <password></password>
+            <networks>
+                <ip>127.0.0.1</ip>
+                <ip>::1</ip>
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+        </healthcheck>
+    </users>
 
     <!-- ============================================ -->
-    <!-- Memory & Performance Settings                -->
+    <!-- Quotas                                       -->
     <!-- ============================================ -->
-    <max_server_memory_usage_to_ram_ratio>0.7</max_server_memory_usage_to_ram_ratio>
-    <max_concurrent_queries>50</max_concurrent_queries>
-    <max_table_size_to_drop>0</max_table_size_to_drop>
-    
-    <!-- Background tasks - more for mutations -->
-    <background_pool_size>16</background_pool_size>
-    <background_merges_mutations_concurrency_ratio>2</background_merges_mutations_concurrency_ratio>
-
-    <!-- ============================================ -->
-    <!-- Data Storage Configuration                   -->
-    <!-- ============================================ -->
-    <path>/var/lib/clickhouse/</path>
-    <tmp_path>/var/lib/clickhouse/tmp/</tmp_path>
-    <user_files_path>/var/lib/clickhouse/user_files/</user_files_path>
-
-    <!-- ============================================ -->
-    <!-- Compression Settings                         -->
-    <!-- ============================================ -->
-    <compression>
-        <case>
-            <method>zstd</method>
-            <level>3</level>
-        </case>
-    </compression>
-
-    <!-- ============================================ -->
-    <!-- Users Configuration                          -->
-    <!-- ============================================ -->
-    <users_config>users.xml</users_config>
-
-    <!-- ============================================ -->
-    <!-- Time Zone                                    -->
-    <!-- ============================================ -->
-    <timezone>UTC</timezone>
-
-    <!-- ============================================ -->
-    <!-- Query Log                                    -->
-    <!-- ============================================ -->
-    <query_log>
-        <database>system</database>
-        <table>query_log</table>
-        <partition_by>toYYYYMM(event_date)</partition_by>
-        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
-    </query_log>
-
-    <!-- ============================================ -->
-    <!-- Metrics Export (for Prometheus in future)    -->
-    <!-- ============================================ -->
-    <prometheus>
-        <endpoint>/metrics</endpoint>
-        <port>9363</port>
-        <metrics>true</metrics>
-        <events>true</events>
-        <asynchronous_metrics>true</asynchronous_metrics>
-    </prometheus>
+    <quotas>
+        <default>
+            <interval>
+                <duration>3600</duration>
+                <queries>1000</queries>
+                <errors>100</errors>
+                <result_rows>1000000000</result_rows>
+                <read_rows>1000000000</read_rows>
+                <execution_time>3600</execution_time>
+            </interval>
+        </default>
+    </quotas>
 </clickhouse>
