@@ -1,0 +1,494 @@
+{
+  "id": null,
+  "uid": "currency-overview",
+  "title": "Currency Platform Overview",
+  "description": "Live exchange rates from MOEX",
+  "tags": [
+    "currency",
+    "moex"
+  ],
+  "timezone": "browser",
+  "refresh": "1m",
+  "schemaVersion": 38,
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "USD/RUB \u2014 Current Rate",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 85
+              },
+              {
+                "color": "red",
+                "value": 95
+              }
+            ]
+          }
+        }
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT rate FROM currency_data.exchange_rates WHERE base_currency = 'USD' AND quote_currency = 'RUB' ORDER BY timestamp DESC LIMIT 1",
+          "refId": "A",
+          "queryType": "table"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "CNY/RUB \u2014 Current Rate",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "area",
+        "textMode": "auto",
+        "orientation": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 4,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 13
+              },
+              {
+                "color": "red",
+                "value": 15
+              }
+            ]
+          }
+        }
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT rate FROM currency_data.exchange_rates WHERE base_currency = 'CNY' AND quote_currency = 'RUB' ORDER BY timestamp DESC LIMIT 1",
+          "refId": "A",
+          "queryType": "table"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Total Records in ClickHouse",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        }
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT count() AS total FROM currency_data.exchange_rates",
+          "refId": "A",
+          "queryType": "table"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Last Ingestion",
+      "type": "stat",
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          }
+        }
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT max(ingestion_timestamp) AS last_ingestion FROM currency_data.exchange_rates",
+          "refId": "A",
+          "queryType": "table"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "USD/RUB Rate History",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 4
+      },
+      "options": {
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 2,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "green"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        }
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT timestamp AS time, rate FROM currency_data.exchange_rates WHERE base_currency = 'USD' AND quote_currency = 'RUB' AND timestamp >= $__fromTime AND timestamp <= $__toTime ORDER BY timestamp ASC",
+          "refId": "A",
+          "queryType": "timeseries"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "CNY/RUB Rate History",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 4
+      },
+      "options": {
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "decimals": 4,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "spanNulls": false,
+            "showPoints": "auto"
+          }
+        }
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT timestamp AS time, rate FROM currency_data.exchange_rates WHERE base_currency = 'CNY' AND quote_currency = 'RUB' AND timestamp >= $__fromTime AND timestamp <= $__toTime ORDER BY timestamp ASC",
+          "refId": "A",
+          "queryType": "timeseries"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "All Rates \u2014 Recent Data",
+      "type": "table",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      },
+      "options": {
+        "showHeader": true,
+        "footer": {
+          "show": false
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "rate"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 120
+              },
+              {
+                "id": "decimals",
+                "value": 4
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "timestamp"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          }
+        ]
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT toString(timestamp) AS timestamp, base_currency, quote_currency, toString(rate) AS rate, source, toString(ingestion_timestamp) AS ingested_at FROM currency_data.exchange_rates ORDER BY timestamp DESC LIMIT 100",
+          "refId": "A",
+          "queryType": "table"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Records per Hour",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 22
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10
+          }
+        }
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT toStartOfHour(timestamp) AS time, countIf(base_currency = 'USD') AS USD_RUB, countIf(base_currency = 'CNY') AS CNY_RUB FROM currency_data.exchange_rates WHERE timestamp >= $__fromTime AND timestamp <= $__toTime GROUP BY time ORDER BY time ASC",
+          "refId": "A",
+          "queryType": "timeseries"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Data Quality \u2014 Interpolated vs Real",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 22
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 5
+          }
+        }
+      },
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "currency_clickhouse"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "currency_clickhouse"
+          },
+          "rawSql": "SELECT toStartOfHour(timestamp) AS time, countIf(is_interpolated = 0) AS real_data, countIf(is_interpolated = 1) AS interpolated FROM currency_data.exchange_rates WHERE timestamp >= $__fromTime AND timestamp <= $__toTime GROUP BY time ORDER BY time ASC",
+          "refId": "A",
+          "queryType": "timeseries"
+        }
+      ]
+    }
+  ]
+}

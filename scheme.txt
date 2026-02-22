@@ -1,0 +1,46 @@
+MOEX ISS API (внешний)
+       │
+       │ HTTP GET каждые 60 сек
+       ▼
+┌─────────────────┐
+│   Ingestion     │  — читает активные пары из PostgreSQL
+│   (port 8081)   │  — забирает курсы USD/RUB, CNY/RUB с MOEX
+└────────┬────────┘  — публикует JSON-сообщения в RabbitMQ
+         │
+         │ AMQP publish → routing key: rates.moex.USD.RUB
+         ▼
+┌─────────────────┐
+│    RabbitMQ     │  — exchange: currency.exchange (topic)
+│   (port 5672)   │  — queue: currency.rates.ingest
+│   (port 15672)  │  — DLQ: currency.rates.failed (для битых сообщений)
+└────────┬────────┘
+         │
+         │ AMQP consume
+         ▼
+┌─────────────────┐
+│     Worker      │  — валидирует сообщение (bounds, поля, timestamp)
+│   (port 8082)   │  — проверяет дубликат в Redis (ключ по source+pair+hash)
+└──┬──────────┬───┘  — пишет в ClickHouse если всё ок
+   │          │
+   │ SET key  │ INSERT
+   ▼          ▼
+┌──────┐  ┌──────────────────┐
+│Redis │  │   ClickHouse     │  — таблица exchange_rates
+│:6379 │  │  (port 8123)     │  — материализованное вью daily_rates_mv
+└──────┘  │  (port 9000)     │  — TTL 365 дней, партиции по месяцам
+          └────────┬─────────┘
+                   │
+                   │ SQL queries
+                   ▼
+          ┌─────────────────┐
+          │     Grafana     │  — дашборд с котировками в реальном времени
+          │   (port 3000)   │  — обновляется каждую минуту
+          └─────────────────┘
+
+PostgreSQL (port 5432) — хранит конфигурацию:
+  • metadata.currency_pairs  — какие пары собирать
+  • metadata.data_sources    — откуда (MOEX)
+  • metadata.ingestion_jobs  — история каждого цикла сбора
+  • config.settings          — настройки платформы
+
+Adminer (port 8080) — веб-UI для PostgreSQL и ClickHouse

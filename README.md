@@ -6,19 +6,63 @@
 [![Docker](https://img.shields.io/badge/docker-compose-2496ED.svg)](https://www.docker.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791.svg)](https://www.postgresql.org/)
 [![ClickHouse](https://img.shields.io/badge/ClickHouse-24-FFCC01.svg)](https://clickhouse.com/)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB.svg)](https://www.python.org/)
 
-## 🎯 Project Status
+## Project Status
 
-**Month 1: Infrastructure Foundation** ✅ (In Progress)
+**Month 1: Infrastructure Foundation** ✅ Complete  
+**Month 2: Data Ingestion Pipeline** ✅ Complete
 
-- [x] Docker Compose setup
-- [x] PostgreSQL with metadata schemas
-- [x] ClickHouse with time-series tables
-- [ ] RabbitMQ message queue (Next)
-- [ ] Redis cache & idempotency (Next)
-- [ ] Basic monitoring setup
+## Architecture
 
-## 🚀 Quick Start
+```
+                          ┌─────────────────────────────────────────────────────────┐
+                          │                   Docker Network                        │
+                          │                                                         │
+  MOEX ISS API ──HTTP──▶  │  ┌──────────┐    ┌──────────┐    ┌──────────────────┐  │
+  (currency rates)        │  │ Ingestion │───▶│ RabbitMQ │───▶│     Worker       │  │
+                          │  │ Service   │    │ (Queue)  │    │ (Consumer)       │  │
+                          │  └─────┬─────┘    └──────────┘    └────────┬─────────┘  │
+                          │        │                                   │            │
+                          │        │ pairs/jobs                  rates │            │
+                          │        ▼                                   ▼            │
+                          │  ┌──────────┐    ┌───────┐    ┌──────────────────┐     │
+                          │  │PostgreSQL│    │ Redis │    │   ClickHouse     │     │
+                          │  │(metadata)│    │(dedup)│    │  (time-series)   │     │
+                          │  └──────────┘    └───────┘    └────────┬─────────┘     │
+                          │                                        │               │
+                          │  ┌──────────┐              ┌───────────┘               │
+                          │  │ Adminer  │              │                            │
+                          │  │ (DB UI)  │              ▼                            │
+                          │  └──────────┘        ┌──────────┐                      │
+                          │                      │ Grafana  │                      │
+                          │                      │(dashboards)                     │
+                          └──────────────────────┴──────────┴──────────────────────┘
+```
+
+### Data Pipeline
+
+1. **Ingestion Service** polls MOEX ISS API every 60s for active currency pairs
+2. Rate messages are published to **RabbitMQ** (`currency.exchange` → `currency.rates.ingest`)
+3. **Worker Service** consumes messages, validates data, checks duplicates via **Redis**, writes to **ClickHouse**
+4. Failed messages go to dead-letter queue (`currency.rates.failed`) for analysis
+5. Job metadata is tracked in **PostgreSQL** (`metadata.ingestion_jobs`)
+6. **Grafana** visualizes rates and pipeline health from ClickHouse
+
+### Technology Stack
+
+| Component | Technology | Purpose |
+|-----------|-----------|---------|
+| Metadata store | PostgreSQL 16 | Currency pairs, data sources, job tracking |
+| Time-series store | ClickHouse 24 | Exchange rates (partitioned by month, TTL 365d) |
+| Message broker | RabbitMQ 3.13 | Event-driven pipeline with DLQ |
+| Cache / dedup | Redis 7 | Idempotency checks (1h TTL) |
+| Ingestion | Python 3.12 | MOEX ISS API client, scheduler |
+| Worker | Python 3.12 | Queue consumer, validator, CH writer |
+| Dashboards | Grafana 11 | Rate visualization, pipeline metrics |
+| DB admin | Adminer | Web UI for PostgreSQL |
+
+## Quick Start
 
 ### Prerequisites
 
@@ -37,246 +81,240 @@ cd currency-platform
 cp .env.example .env
 # Edit .env with your settings (optional for development)
 
-# 3. Start all services
+# 3. Start everything
 make up
 
 # 4. Check status
-make ps
 make health
-
-# 5. Access services
-# - Adminer (Database UI): http://localhost:8080
-# - ClickHouse HTTP API: http://localhost:8123/ping
-# - PostgreSQL: localhost:5432
-# - ClickHouse Native: localhost:9000
 ```
 
-### Stopping Services
+### Access Points
 
-```bash
-make down        # Stop all services
-make restart     # Restart all services
-make clean       # Remove all data (WARNING: destructive!)
+| Service | URL | Credentials |
+|---------|-----|-------------|
+| Grafana | http://localhost:3000 | admin / `$GRAFANA_PASSWORD` |
+| RabbitMQ Management | http://localhost:15672 | `$RABBITMQ_DEFAULT_USER` / `$RABBITMQ_DEFAULT_PASS` |
+| Adminer | http://localhost:8080 | See `.env` for PostgreSQL creds |
+| ClickHouse HTTP | http://localhost:8123/ping | — |
+| Ingestion health | http://localhost:8081/health | — |
+| Worker health | http://localhost:8082/health | — |
+
+## Available Commands
+
+```
+Startup:
+  make up              Start all services (build if needed)
+  make down            Stop all services
+  make restart         Restart all services
+  make up-infra        Start infrastructure only
+  make up-app          Start ingestion + worker only
+  make build           Build service images
+  make rebuild         Rebuild and restart app services
+
+Monitoring:
+  make ps              Show container status
+  make health          Check health of all services
+  make logs            Follow all logs
+  make logs-ingestion  Follow ingestion service logs
+  make logs-worker     Follow worker service logs
+  make test-services   Check ingestion & worker health endpoints
+
+Testing:
+  make test            Run smoke tests
+  make test-python     Run Python integration tests
+  make test-all        Run all tests
+
+Maintenance:
+  make db-init         Reinitialize databases (DELETES DATA!)
+  make clean           Remove everything (DESTRUCTIVE!)
+  make check-env       Verify .env exists
 ```
 
-## 📦 Architecture
+## Database Schemas
 
-### Current Infrastructure (Month 1)
-
-```
-┌─────────────────────────────────────────────────┐
-│                                                 │
-│  ┌─────────────┐      ┌──────────────────┐    │
-│  │  Adminer    │─────▶│   PostgreSQL     │    │
-│  │  (Web UI)   │      │   (Metadata)     │    │
-│  └─────────────┘      └──────────────────┘    │
-│                                                 │
-│                       ┌──────────────────┐     │
-│                       │   ClickHouse     │     │
-│                       │  (Time-Series)   │     │
-│                       └──────────────────┘     │
-│                                                 │
-└─────────────────────────────────────────────────┘
-          Docker Network: currency_backend
-```
-
-### Technology Stack
-
-#### Databases
-- **PostgreSQL 16** - Metadata & Configuration Store
-  - Extensions: `uuid-ossp`, `pg_stat_statements`
-  - Schemas: `metadata`, `config`
-  - Tables: `data_sources`, `currency_pairs`, `ingestion_jobs`, `settings`
-
-- **ClickHouse 24** - Time-Series Data Store
-  - Database: `currency_data`
-  - Main table: `exchange_rates` (partitioned by month, TTL 365 days)
-  - Materialized views: `daily_rates_mv` (aggregated daily data)
-  - Metrics: `data_quality_metrics`
-
-#### Infrastructure
-- **Docker Compose** - Container orchestration
-- **Adminer** - Database management UI
-- **Make** - Task automation
-
-## 🛠️ Available Commands
-
-```bash
-make help       # Show all available commands
-make up         # Start all services
-make down       # Stop all services
-make logs       # Show logs from all services
-make logs-postgres    # Show PostgreSQL logs
-make logs-clickhouse  # Show ClickHouse logs
-make ps         # Show container status
-make health     # Check service health
-make restart    # Restart all services
-make db-init    # Reinitialize databases (destructive!)
-make clean      # Remove all containers and volumes
-```
-
-## 📊 Database Schemas
-
-### PostgreSQL - Metadata
+### PostgreSQL — Metadata
 
 **Schema: `metadata`**
-- `data_sources` - External data source configurations
-- `currency_pairs` - Active currency pair tracking
-- `ingestion_jobs` - Job execution history
+- `data_sources` — External data source configurations (MOEX ISS seeded by default)
+- `currency_pairs` — Active currency pair tracking (USD/RUB, EUR/RUB, CNY/RUB seeded)
+- `ingestion_jobs` — Job execution history with status tracking
 
 **Schema: `config`**
-- `settings` - Platform configuration (key-value store)
+- `settings` — Platform configuration (key-value store)
 
-### ClickHouse - Time-Series Data
+### ClickHouse — Time-Series Data
 
 **Database: `currency_data`**
-- `exchange_rates` - Main table for currency rates
-  - Partitioned by month (`YYYYMM`)
-  - TTL: 365 days
-  - Indexed by: `base_currency`, `quote_currency`, `timestamp`, `source`
-  
-- `daily_rates_mv` - Aggregated daily OHLC data
-  - Materialized view with automatic updates
-  - TTL: 730 days (2 years)
+- `exchange_rates` — Main table for currency rates (partitioned by month, TTL 365 days)
+- `daily_rates_mv` — Materialized view with daily OHLC aggregation (TTL 730 days)
+- `data_quality_metrics` — Pipeline quality metrics (TTL 90 days)
 
-## 🔍 Accessing Databases
+## Configuration
 
-### Adminer (Web UI)
+### Managing Currency Pairs
 
-URL: http://localhost:8080
+Pairs are configured in PostgreSQL. The ingestion service reads active pairs on each cycle.
 
-**PostgreSQL Connection:**
-- System: `PostgreSQL`
-- Server: `postgres`
-- Username: `currency_user`
-- Password: `change_me_in_production`
-- Database: `currency_platform`
-
-### CLI Access
-
-**PostgreSQL:**
 ```bash
+# Connect to PostgreSQL
 docker exec -it currency_postgres psql -U currency_user -d currency_platform
 
-# Examples:
-\dn                              # List schemas
-\dt metadata.*                   # List tables in metadata schema
-SELECT * FROM config.settings;   # Query settings
+# View active pairs
+SELECT base_currency, quote_currency, is_active FROM metadata.currency_pairs;
+
+# Disable a pair
+UPDATE metadata.currency_pairs SET is_active = false
+WHERE base_currency = 'CNY' AND quote_currency = 'RUB';
+
+# Add a new pair (picked up on next cycle)
+INSERT INTO metadata.currency_pairs (base_currency, quote_currency)
+VALUES ('EUR', 'USD');
 ```
 
-**ClickHouse:**
-```bash
-docker exec -it currency_clickhouse clickhouse-client
+Note: only pairs available on MOEX CETS board (USD/RUB, EUR/RUB, CNY/RUB) are fetched. Other pairs are silently skipped until additional data sources are added.
 
-# Examples:
-SHOW DATABASES;
-USE currency_data;
-SHOW TABLES;
-DESCRIBE exchange_rates;
-SELECT count() FROM exchange_rates;
-```
+### Environment Variables
 
-**ClickHouse HTTP API:**
-```bash
-# Ping
-curl http://localhost:8123/ping
+All configuration is in `.env`. See `.env.example` for the full list with descriptions.
 
-# Query
-curl "http://localhost:8123/?query=SELECT+version()"
+Key variables:
+- `INGESTION_INTERVAL_SECONDS` — how often to poll MOEX (default: 60)
+- `LOG_LEVEL` — logging verbosity: DEBUG, INFO, WARNING, ERROR
+- `GRAFANA_PASSWORD` — Grafana admin password
 
-# Show tables
-curl "http://localhost:8123/?query=SHOW+TABLES+FROM+currency_data"
-```
+### RabbitMQ Definitions
 
-## 🗂️ Project Structure
+Exchanges, queues, and bindings are pre-configured in `docker/rabbitmq/definitions.json`. This file also contains the RabbitMQ user password — if you change `RABBITMQ_DEFAULT_PASS` in `.env`, update `definitions.json` as well.
+
+## Security Notes
+
+**Development setup** — default passwords are in `.env.example`. Change all passwords before any non-local deployment.
+
+**ClickHouse** uses the `default` user with an empty password (configured in `users.xml`). The `analytics` user has read-only access with a separate password.
+
+**Secrets in code** — service configurations (`config.py`) require passwords from environment variables and will fail to start without them. No default passwords in application code.
+
+## Resource Requirements
+
+### Minimum (Development)
+- RAM: 4GB available
+- CPU: 2 cores
+- Disk: 10GB free
+
+### Docker Memory Limits
+| Service | Limit | Reserved |
+|---------|-------|----------|
+| PostgreSQL | 512MB | 256MB |
+| ClickHouse | 2GB | 1GB |
+| RabbitMQ | 512MB | 256MB |
+| Redis | 256MB | 128MB |
+| Ingestion | 256MB | 128MB |
+| Worker | 256MB | 128MB |
+| Grafana | 256MB | 128MB |
+| Adminer | 128MB | 64MB |
+
+## Project Structure
 
 ```
 currency-platform/
-├── docker/                    # Docker configurations
-│   ├── docker-compose.yml     # Main compose file
+├── docker/
+│   ├── docker-compose.yml          # All services
 │   ├── postgres/
-│   │   └── init.sql           # PostgreSQL schema initialization
-│   └── clickhouse/
-│       ├── init.sql           # ClickHouse schema initialization
-│       ├── config.xml         # Server configuration
-│       └── users.xml          # User management
-├── .env.example               # Environment template
-├── Makefile                   # Task automation
-├── README.md                  # This file
-└── LICENSE                    # MIT License
+│   │   └── init.sql                # Schemas, tables, seed data
+│   ├── clickhouse/
+│   │   ├── init.sql                # Time-series tables, materialized views
+│   │   ├── config.xml              # Server config (compression, logging)
+│   │   └── users.xml               # User profiles and quotas
+│   ├── rabbitmq/
+│   │   ├── rabbitmq.conf           # Server config
+│   │   └── definitions.json        # Exchanges, queues, bindings, user
+│   └── grafana/
+│       ├── dashboards/
+│       │   └── currency.json       # Pre-built dashboard
+│       └── provisioning/
+│           ├── dashboards/         # Dashboard auto-provisioning
+│           └── datasources/        # ClickHouse datasource
+├── services/
+│   ├── ingestion/                  # MOEX rate fetcher
+│   │   ├── Dockerfile
+│   │   ├── requirements.txt
+│   │   └── src/
+│   │       ├── config.py           # Pydantic settings
+│   │       ├── moex_client.py      # MOEX ISS API client with retry
+│   │       ├── publisher.py        # RabbitMQ publisher
+│   │       ├── repository.py       # PostgreSQL metadata ops
+│   │       ├── service.py          # Ingestion orchestrator
+│   │       ├── health.py           # HTTP /health endpoint
+│   │       └── main.py             # Entrypoint with APScheduler
+│   └── worker/                     # Queue consumer → ClickHouse writer
+│       ├── Dockerfile
+│       ├── requirements.txt
+│       └── src/
+│           ├── config.py           # Pydantic settings
+│           ├── consumer.py         # RabbitMQ consumer loop
+│           ├── validator.py        # Rate validation (bounds, freshness)
+│           ├── dedup.py            # Redis deduplication
+│           ├── writer.py           # ClickHouse inserter
+│           ├── health.py           # HTTP /health endpoint
+│           └── main.py             # Entrypoint with auto-reconnect
+├── tests/
+│   ├── conftest.py                 # Pytest fixtures (all creds from env)
+│   ├── requirements.txt
+│   └── integration/
+│       └── test_infrastructure.py  # Infra + pipeline tests
+├── scripts/
+│   └── smoke-test.sh               # Bash smoke tests
+├── .env.example                    # Environment template
+├── .gitignore
+├── Makefile                        # Task automation
+├── LICENSE
+└── README.md
 ```
 
-## 🔐 Security Notes
-
-**Development Setup:**
-- Default passwords are in `.env.example`
-- Change all passwords in production
-- `.env` file is gitignored
-
-**Production Recommendations:**
-- Use strong passwords
-- Enable SSL/TLS for all connections
-- Restrict network access
-- Regular security updates
-- Backup encryption
-
-## 📈 Resource Requirements
-
-### Minimum (Development)
-- RAM: 2GB available
-- CPU: 2 cores
-- Disk: 10GB free space
-
-### Recommended (Development)
-- RAM: 4GB available
-- CPU: 4 cores
-- Disk: 20GB free space
-
-### Current Limits (Docker)
-- PostgreSQL: 512MB RAM limit
-- ClickHouse: 1GB RAM limit
-- Adminer: 128MB RAM limit
-
-## 🗺️ Roadmap
+## Roadmap
 
 ### Month 1: Infrastructure Foundation ✅
-- [x] Docker Compose setup
-- [x] PostgreSQL with schemas
-- [x] ClickHouse with time-series tables
-- [ ] RabbitMQ integration
-- [ ] Redis cache setup
-- [ ] Basic health checks and monitoring
+- [x] Docker Compose with health checks
+- [x] PostgreSQL with metadata schemas and seed data
+- [x] ClickHouse with time-series tables and materialized views
+- [x] RabbitMQ with pre-configured topology and DLQ
+- [x] Redis with LRU eviction and AOF persistence
+- [x] Adminer database UI
+- [x] Smoke tests and integration tests
 
-### Month 2: Data Ingestion (Planned)
-- [ ] MOEX API integration
-- [ ] Exchange rate API clients
-- [ ] Data validation and quality checks
-- [ ] Retry mechanisms
-- [ ] Idempotency handling
+### Month 2: Data Ingestion Pipeline ✅
+- [x] MOEX ISS API integration (bulk endpoint)
+- [x] Ingestion service with APScheduler
+- [x] Worker service with RabbitMQ consumer
+- [x] Data validation (rate bounds, timestamp freshness)
+- [x] Redis-based idempotency (deduplication)
+- [x] Structured logging (structlog, JSON format)
+- [x] Health check endpoints for all services
+- [x] Grafana with ClickHouse datasource and dashboard
 
-### Month 3-6: Advanced Features (Planned)
-- [ ] Real-time data streaming
-- [ ] Analytics API
-- [ ] Monitoring and alerting
-- [ ] Data retention policies
-- [ ] Performance optimization
+### Month 3: Orchestration & Backfill (Planned)
+- [ ] Airflow/Prefect for DAG orchestration
+- [ ] Historical data backfill from MOEX
+- [ ] Alembic migrations for PostgreSQL
+- [ ] Cross-rate calculation (EUR/USD from EUR/RUB ÷ USD/RUB)
 
-See [docs/roadmap.md](docs/roadmap.md) for detailed timeline.
+### Month 4: Monitoring & Observability (Planned)
+- [ ] Prometheus metrics from all services
+- [ ] Grafana alerting (pipeline lag, missing data)
+- [ ] Data quality dashboards
+- [ ] Structured error tracking
 
-## 🤝 Contributing
+### Month 5: Analytics API (Planned)
+- [ ] FastAPI REST API over ClickHouse
+- [ ] Rate endpoints (latest, historical, OHLC)
+- [ ] Volatility and moving average calculations
 
-This is a personal learning project, but feedback and suggestions are welcome!
+### Month 6: Hardening & Second Source (Planned)
+- [ ] ECB data source (demonstrates extensibility)
+- [ ] CI/CD with GitHub Actions
+- [ ] Documentation and ADRs
+- [ ] Performance testing
 
-## 📄 License
+## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🙏 Acknowledgments
-
-- Built as a learning project for data engineering and infrastructure
-- Inspired by production-grade data platforms
-- Part of a 6-month learning roadmap
-
----
-
-**Status:** 🚧 Active Development | Month 1 (Week 2/4)
+This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details.

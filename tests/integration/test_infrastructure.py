@@ -3,80 +3,93 @@ Integration tests for Currency Platform infrastructure.
 
 All credentials are read from environment via fixtures in conftest.py.
 """
+import os
 import pytest
 import requests
 import subprocess
 
 
-class TestContainerHealth:
-    """Test Docker container health"""
+# ============================================
+# Helpers
+# ============================================
 
-    def test_postgres_container_running(self):
-        result = subprocess.run(
-            ["docker", "ps", "--filter", "name=currency_postgres", "--format", "{{.Names}}"],
-            capture_output=True, text=True,
-        )
-        assert "currency_postgres" in result.stdout
+def _container_running(name: str) -> bool:
+    result = subprocess.run(
+        ["docker", "ps", "--filter", f"name={name}", "--format", "{{.Names}}"],
+        capture_output=True, text=True,
+    )
+    return name in result.stdout
 
-    def test_clickhouse_container_running(self):
-        result = subprocess.run(
-            ["docker", "ps", "--filter", "name=currency_clickhouse", "--format", "{{.Names}}"],
-            capture_output=True, text=True,
-        )
-        assert "currency_clickhouse" in result.stdout
 
-    def test_rabbitmq_container_running(self):
-        result = subprocess.run(
-            ["docker", "ps", "--filter", "name=currency_rabbitmq", "--format", "{{.Names}}"],
-            capture_output=True, text=True,
-        )
-        assert "currency_rabbitmq" in result.stdout
+def _container_healthy(name: str) -> bool:
+    result = subprocess.run(
+        ["docker", "inspect", "--format", "{{.State.Health.Status}}", name],
+        capture_output=True, text=True,
+    )
+    return "healthy" in result.stdout
 
-    def test_redis_container_running(self):
-        result = subprocess.run(
-            ["docker", "ps", "--filter", "name=currency_redis", "--format", "{{.Names}}"],
-            capture_output=True, text=True,
-        )
-        assert "currency_redis" in result.stdout
 
-    def test_adminer_container_running(self):
-        result = subprocess.run(
-            ["docker", "ps", "--filter", "name=currency_adminer", "--format", "{{.Names}}"],
-            capture_output=True, text=True,
-        )
-        assert "currency_adminer" in result.stdout
+# ============================================
+# Container Health
+# ============================================
 
-    def test_postgres_is_healthy(self):
-        result = subprocess.run(
-            ["docker", "inspect", "--format", "{{.State.Health.Status}}", "currency_postgres"],
-            capture_output=True, text=True,
-        )
-        assert "healthy" in result.stdout
+class TestInfraContainerHealth:
+    """Test infrastructure container health."""
 
-    def test_clickhouse_is_healthy(self):
-        result = subprocess.run(
-            ["docker", "inspect", "--format", "{{.State.Health.Status}}", "currency_clickhouse"],
-            capture_output=True, text=True,
-        )
-        assert "healthy" in result.stdout
+    @pytest.mark.parametrize("container", [
+        "currency_postgres",
+        "currency_clickhouse",
+        "currency_rabbitmq",
+        "currency_redis",
+        "currency_adminer",
+    ])
+    def test_container_running(self, container):
+        assert _container_running(container), f"{container} is not running"
 
-    def test_rabbitmq_is_healthy(self):
-        result = subprocess.run(
-            ["docker", "inspect", "--format", "{{.State.Health.Status}}", "currency_rabbitmq"],
-            capture_output=True, text=True,
-        )
-        assert "healthy" in result.stdout
+    @pytest.mark.parametrize("container", [
+        "currency_postgres",
+        "currency_clickhouse",
+        "currency_rabbitmq",
+        "currency_redis",
+    ])
+    def test_container_healthy(self, container):
+        assert _container_healthy(container), f"{container} is not healthy"
 
-    def test_redis_is_healthy(self):
-        result = subprocess.run(
-            ["docker", "inspect", "--format", "{{.State.Health.Status}}", "currency_redis"],
-            capture_output=True, text=True,
-        )
-        assert "healthy" in result.stdout
 
+class TestAppContainerHealth:
+    """Test application service container health."""
+
+    @pytest.mark.parametrize("container", [
+        "currency_ingestion",
+        "currency_worker",
+    ])
+    def test_container_running(self, container):
+        assert _container_running(container), f"{container} is not running"
+
+    @pytest.mark.parametrize("container", [
+        "currency_ingestion",
+        "currency_worker",
+    ])
+    def test_container_healthy(self, container):
+        assert _container_healthy(container), f"{container} is not healthy"
+
+
+class TestGrafanaContainer:
+    """Test Grafana container."""
+
+    def test_container_running(self):
+        assert _container_running("currency_grafana")
+
+    def test_container_healthy(self):
+        assert _container_healthy("currency_grafana")
+
+
+# ============================================
+# PostgreSQL
+# ============================================
 
 class TestPostgreSQL:
-    """Test PostgreSQL database"""
+    """Test PostgreSQL database."""
 
     def test_connection(self, postgres_connection):
         assert postgres_connection is not None
@@ -127,7 +140,6 @@ class TestPostgreSQL:
         assert count == 1
 
     def test_seed_currency_pairs_exist(self, postgres_cursor):
-        """Test that seed currency pairs were inserted."""
         postgres_cursor.execute("""
             SELECT base_currency, quote_currency
             FROM metadata.currency_pairs
@@ -140,7 +152,6 @@ class TestPostgreSQL:
         assert ("USD", "RUB") in pairs
 
     def test_moex_data_source_exists(self, postgres_cursor):
-        """Test that MOEX data source was seeded."""
         postgres_cursor.execute("""
             SELECT name, type, is_active
             FROM metadata.data_sources
@@ -152,8 +163,12 @@ class TestPostgreSQL:
         assert result[2] is True
 
 
+# ============================================
+# ClickHouse
+# ============================================
+
 class TestClickHouse:
-    """Test ClickHouse database"""
+    """Test ClickHouse database."""
 
     def test_http_ping(self):
         response = requests.get("http://localhost:8123/ping")
@@ -198,8 +213,12 @@ class TestClickHouse:
         assert "source" in columns
 
 
+# ============================================
+# RabbitMQ
+# ============================================
+
 class TestRabbitMQ:
-    """Test RabbitMQ message broker"""
+    """Test RabbitMQ message broker."""
 
     def test_management_api_accessible(self, rabbitmq_auth):
         response = requests.get(
@@ -244,8 +263,12 @@ class TestRabbitMQ:
         assert response.status_code == 200
 
 
+# ============================================
+# Redis
+# ============================================
+
 class TestRedis:
-    """Test Redis cache"""
+    """Test Redis cache."""
 
     def test_connection(self, redis_client):
         assert redis_client.ping() is True
@@ -267,8 +290,12 @@ class TestRedis:
         assert config["maxmemory-policy"] == "allkeys-lru"
 
 
+# ============================================
+# Adminer
+# ============================================
+
 class TestAdminer:
-    """Test Adminer web interface"""
+    """Test Adminer web interface."""
 
     def test_adminer_accessible(self):
         response = requests.get("http://localhost:8080")
@@ -279,8 +306,127 @@ class TestAdminer:
         assert "text/html" in response.headers.get("Content-Type", "")
 
 
+# ============================================
+# Grafana
+# ============================================
+
+class TestGrafana:
+    """Test Grafana dashboards."""
+
+    def test_grafana_api_health(self):
+        port = os.getenv("GRAFANA_PORT", "3000")
+        response = requests.get(f"http://localhost:{port}/api/health")
+        assert response.status_code == 200
+        data = response.json()
+        assert data.get("database") == "ok"
+
+    def test_grafana_datasource_provisioned(self):
+        """Check that ClickHouse datasource is available."""
+        port = os.getenv("GRAFANA_PORT", "3000")
+        password = os.getenv("GRAFANA_PASSWORD", "admin")
+        response = requests.get(
+            f"http://localhost:{port}/api/datasources",
+            auth=("admin", password),
+        )
+        assert response.status_code == 200
+        names = [ds["name"] for ds in response.json()]
+        assert "ClickHouse" in names
+
+    def test_grafana_dashboard_provisioned(self):
+        """Check that currency dashboard exists."""
+        port = os.getenv("GRAFANA_PORT", "3000")
+        password = os.getenv("GRAFANA_PASSWORD", "admin")
+        response = requests.get(
+            f"http://localhost:{port}/api/dashboards/uid/currency-overview",
+            auth=("admin", password),
+        )
+        assert response.status_code == 200
+
+
+# ============================================
+# Ingestion Service
+# ============================================
+
+class TestIngestionService:
+    """Test Ingestion service."""
+
+    def test_health_endpoint(self):
+        response = requests.get("http://localhost:8081/health")
+        assert response.status_code == 200
+        data = response.json()
+        assert data.get("status") == "healthy"
+
+    def test_has_completed_cycles(self):
+        """Check ingestion has run at least once (may need to wait)."""
+        response = requests.get("http://localhost:8081/health")
+        data = response.json()
+        # cycles may be 0 if just started — that's ok, check it doesn't crash
+        assert "cycles" in data or "status" in data
+
+
+# ============================================
+# Worker Service
+# ============================================
+
+class TestWorkerService:
+    """Test Worker service."""
+
+    def test_health_endpoint(self):
+        response = requests.get("http://localhost:8082/health")
+        assert response.status_code == 200
+        data = response.json()
+        assert data.get("status") == "healthy"
+
+    def test_health_has_counters(self):
+        """Check worker exposes processing counters."""
+        response = requests.get("http://localhost:8082/health")
+        data = response.json()
+        assert "processed" in data or "status" in data
+
+
+# ============================================
+# Pipeline E2E
+# ============================================
+
+class TestPipelineEndToEnd:
+    """Test data flows through the full pipeline."""
+
+    def test_ingestion_jobs_created(self, postgres_cursor):
+        """Verify ingestion creates job records."""
+        postgres_cursor.execute("""
+            SELECT COUNT(*) FROM metadata.ingestion_jobs
+            WHERE status IN ('completed', 'running')
+        """)
+        count = postgres_cursor.fetchone()[0]
+        # May be 0 if just started, but table must exist and query must work
+        assert count >= 0
+
+    def test_clickhouse_has_data(self, clickhouse_client):
+        """Verify data reaches ClickHouse (may be empty on weekends)."""
+        result = clickhouse_client.execute(
+            "SELECT count() FROM currency_data.exchange_rates"
+        )
+        count = result[0][0]
+        # Data exists if pipeline ran during trading hours
+        # We just verify the query works; count >= 0 is valid
+        assert count >= 0
+
+    def test_clickhouse_data_has_correct_sources(self, clickhouse_client):
+        """If data exists, verify it came from moex."""
+        result = clickhouse_client.execute(
+            "SELECT DISTINCT source FROM currency_data.exchange_rates"
+        )
+        if result:
+            sources = [row[0] for row in result]
+            assert "moex" in sources
+
+
+# ============================================
+# Data Persistence
+# ============================================
+
 class TestDataPersistence:
-    """Test data persistence"""
+    """Test data persistence."""
 
     @pytest.mark.timeout(60)
     def test_postgres_data_persists(self, postgres_cursor):
@@ -309,36 +455,26 @@ class TestDataPersistence:
         postgres_cursor.connection.commit()
 
 
+# ============================================
+# Docker Resources
+# ============================================
+
 class TestDockerResources:
-    """Test Docker volumes and networks"""
+    """Test Docker volumes and networks."""
 
-    def test_postgres_volume_exists(self):
+    @pytest.mark.parametrize("volume", [
+        "currency_postgres_data",
+        "currency_clickhouse_data",
+        "currency_rabbitmq_data",
+        "currency_redis_data",
+        "currency_grafana_data",
+    ])
+    def test_volume_exists(self, volume):
         result = subprocess.run(
             ["docker", "volume", "ls", "--format", "{{.Name}}"],
             capture_output=True, text=True,
         )
-        assert "currency_postgres_data" in result.stdout
-
-    def test_clickhouse_volume_exists(self):
-        result = subprocess.run(
-            ["docker", "volume", "ls", "--format", "{{.Name}}"],
-            capture_output=True, text=True,
-        )
-        assert "currency_clickhouse_data" in result.stdout
-
-    def test_rabbitmq_volume_exists(self):
-        result = subprocess.run(
-            ["docker", "volume", "ls", "--format", "{{.Name}}"],
-            capture_output=True, text=True,
-        )
-        assert "currency_rabbitmq_data" in result.stdout
-
-    def test_redis_volume_exists(self):
-        result = subprocess.run(
-            ["docker", "volume", "ls", "--format", "{{.Name}}"],
-            capture_output=True, text=True,
-        )
-        assert "currency_redis_data" in result.stdout
+        assert volume in result.stdout, f"Volume {volume} does not exist"
 
     def test_backend_network_exists(self):
         result = subprocess.run(

@@ -40,12 +40,12 @@ echo "======================================"
 echo ""
 
 # ============================================
-# Test 1: Check if containers are running
+# Section 1: Infrastructure containers
 # ============================================
-print_test "Checking if all containers are running..."
+echo -e "${YELLOW}--- Infrastructure Containers ---${NC}"
 
-CONTAINERS=("currency_postgres" "currency_clickhouse" "currency_rabbitmq" "currency_redis" "currency_adminer")
-for container in "${CONTAINERS[@]}"; do
+INFRA_CONTAINERS=("currency_postgres" "currency_clickhouse" "currency_rabbitmq" "currency_redis" "currency_adminer")
+for container in "${INFRA_CONTAINERS[@]}"; do
     if docker ps --format '{{.Names}}' | grep -q "^${container}$"; then
         pass "Container ${container} is running"
     else
@@ -53,14 +53,12 @@ for container in "${CONTAINERS[@]}"; do
     fi
 done
 
-# ============================================
-# Test 2: Check container health status
-# ============================================
-print_test "Checking container health status..."
+echo ""
+echo -e "${YELLOW}--- Infrastructure Health ---${NC}"
 
-for container in "${CONTAINERS[@]}"; do
+for container in "${INFRA_CONTAINERS[@]}"; do
     HEALTH=$(docker inspect --format='{{.State.Health.Status}}' ${container} 2>/dev/null || echo "no-health-check")
-    
+
     if [ "$HEALTH" = "healthy" ]; then
         pass "Container ${container} is healthy"
     elif [ "$HEALTH" = "no-health-check" ]; then
@@ -71,8 +69,72 @@ for container in "${CONTAINERS[@]}"; do
 done
 
 # ============================================
-# Test 3: PostgreSQL connectivity
+# Section 2: Application containers
 # ============================================
+echo ""
+echo -e "${YELLOW}--- Application Containers ---${NC}"
+
+APP_CONTAINERS=("currency_ingestion" "currency_worker")
+for container in "${APP_CONTAINERS[@]}"; do
+    if docker ps --format '{{.Names}}' | grep -q "^${container}$"; then
+        pass "Container ${container} is running"
+    else
+        fail "Container ${container} is NOT running"
+    fi
+done
+
+for container in "${APP_CONTAINERS[@]}"; do
+    HEALTH=$(docker inspect --format='{{.State.Health.Status}}' ${container} 2>/dev/null || echo "no-health-check")
+
+    if [ "$HEALTH" = "healthy" ]; then
+        pass "Container ${container} is healthy"
+    elif [ "$HEALTH" = "no-health-check" ]; then
+        fail "Container ${container} has no health check"
+    else
+        fail "Container ${container} health status: ${HEALTH}"
+    fi
+done
+
+# ============================================
+# Section 3: Ingestion service health endpoint
+# ============================================
+echo ""
+echo -e "${YELLOW}--- Ingestion Service ---${NC}"
+
+print_test "Testing ingestion health endpoint..."
+
+INGESTION_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8081/health 2>/dev/null)
+if [ "$INGESTION_HEALTH" = "200" ]; then
+    pass "Ingestion /health returns 200"
+    CYCLES=$(curl -s http://localhost:8081/health 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('cycles',0))" 2>/dev/null || echo "?")
+    pass "Ingestion has completed ${CYCLES} cycle(s)"
+else
+    fail "Ingestion /health returned HTTP ${INGESTION_HEALTH}"
+fi
+
+# ============================================
+# Section 4: Worker service health endpoint
+# ============================================
+echo ""
+echo -e "${YELLOW}--- Worker Service ---${NC}"
+
+print_test "Testing worker health endpoint..."
+
+WORKER_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8082/health 2>/dev/null)
+if [ "$WORKER_HEALTH" = "200" ]; then
+    pass "Worker /health returns 200"
+    PROCESSED=$(curl -s http://localhost:8082/health 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('processed',0))" 2>/dev/null || echo "?")
+    pass "Worker has processed ${PROCESSED} message(s)"
+else
+    fail "Worker /health returned HTTP ${WORKER_HEALTH}"
+fi
+
+# ============================================
+# Section 5: PostgreSQL
+# ============================================
+echo ""
+echo -e "${YELLOW}--- PostgreSQL ---${NC}"
+
 print_test "Testing PostgreSQL connectivity..."
 
 if docker exec currency_postgres pg_isready -U "${POSTGRES_USER:-currency_user}" -d "${POSTGRES_DB:-currency_platform}" > /dev/null 2>&1; then
@@ -81,9 +143,6 @@ else
     fail "PostgreSQL is NOT accepting connections"
 fi
 
-# ============================================
-# Test 4: PostgreSQL schemas
-# ============================================
 print_test "Checking PostgreSQL schemas..."
 
 SCHEMAS=$(docker exec currency_postgres psql -U "${POSTGRES_USER:-currency_user}" -d "${POSTGRES_DB:-currency_platform}" -t -c "SELECT schema_name FROM information_schema.schemata WHERE schema_name IN ('metadata', 'config');" 2>/dev/null | tr -d '[:space:]')
@@ -94,9 +153,6 @@ else
     fail "PostgreSQL schemas are missing. Found: ${SCHEMAS}"
 fi
 
-# ============================================
-# Test 5: PostgreSQL tables
-# ============================================
 print_test "Checking PostgreSQL tables..."
 
 TABLES=$(docker exec currency_postgres psql -U "${POSTGRES_USER:-currency_user}" -d "${POSTGRES_DB:-currency_platform}" -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema IN ('metadata', 'config');" 2>/dev/null | tr -d '[:space:]')
@@ -108,8 +164,11 @@ else
 fi
 
 # ============================================
-# Test 6: ClickHouse connectivity (HTTP)
+# Section 6: ClickHouse
 # ============================================
+echo ""
+echo -e "${YELLOW}--- ClickHouse ---${NC}"
+
 print_test "Testing ClickHouse HTTP connectivity..."
 
 if curl -s http://localhost:8123/ping | grep -q "Ok"; then
@@ -118,9 +177,6 @@ else
     fail "ClickHouse HTTP API is NOT responding"
 fi
 
-# ============================================
-# Test 7: ClickHouse connectivity (Native)
-# ============================================
 print_test "Testing ClickHouse native protocol..."
 
 if docker exec currency_clickhouse clickhouse-client --query "SELECT 1" > /dev/null 2>&1; then
@@ -129,9 +185,6 @@ else
     fail "ClickHouse native protocol is NOT working"
 fi
 
-# ============================================
-# Test 8: ClickHouse database
-# ============================================
 print_test "Checking ClickHouse database..."
 
 if docker exec currency_clickhouse clickhouse-client --query "SHOW DATABASES" 2>/dev/null | grep -q "currency_data"; then
@@ -140,9 +193,6 @@ else
     fail "ClickHouse database 'currency_data' does NOT exist"
 fi
 
-# ============================================
-# Test 9: ClickHouse tables
-# ============================================
 print_test "Checking ClickHouse tables..."
 
 TABLES_COUNT=$(docker exec currency_clickhouse clickhouse-client --query "SELECT count() FROM system.tables WHERE database='currency_data'" 2>/dev/null)
@@ -154,8 +204,11 @@ else
 fi
 
 # ============================================
-# Test 10: RabbitMQ connectivity
+# Section 7: RabbitMQ
 # ============================================
+echo ""
+echo -e "${YELLOW}--- RabbitMQ ---${NC}"
+
 print_test "Testing RabbitMQ connectivity..."
 
 if docker exec currency_rabbitmq rabbitmq-diagnostics -q ping > /dev/null 2>&1; then
@@ -164,9 +217,6 @@ else
     fail "RabbitMQ is NOT responding"
 fi
 
-# ============================================
-# Test 11: RabbitMQ Management API
-# ============================================
 print_test "Testing RabbitMQ Management API..."
 
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -u "${RABBITMQ_USER}:${RABBITMQ_PASS}" http://localhost:15672/api/overview)
@@ -177,9 +227,6 @@ else
     fail "RabbitMQ Management API returned HTTP ${HTTP_CODE}"
 fi
 
-# ============================================
-# Test 12: RabbitMQ exchanges and queues
-# ============================================
 print_test "Checking RabbitMQ exchanges..."
 
 EXCHANGES=$(curl -s -u "${RABBITMQ_USER}:${RABBITMQ_PASS}" http://localhost:15672/api/exchanges/%2F 2>/dev/null)
@@ -207,8 +254,11 @@ else
 fi
 
 # ============================================
-# Test 13: Redis connectivity
+# Section 8: Redis
 # ============================================
+echo ""
+echo -e "${YELLOW}--- Redis ---${NC}"
+
 print_test "Testing Redis connectivity..."
 
 REDIS_PONG=$(docker exec currency_redis redis-cli -a "${REDIS_PASS}" ping 2>/dev/null)
@@ -219,9 +269,6 @@ else
     fail "Redis is NOT responding. Got: ${REDIS_PONG}"
 fi
 
-# ============================================
-# Test 14: Redis read/write
-# ============================================
 print_test "Testing Redis read/write..."
 
 docker exec currency_redis redis-cli -a "${REDIS_PASS}" SET smoke_test "ok" > /dev/null 2>&1
@@ -235,8 +282,42 @@ else
 fi
 
 # ============================================
-# Test 15: Adminer accessibility
+# Section 9: Grafana
 # ============================================
+echo ""
+echo -e "${YELLOW}--- Grafana ---${NC}"
+
+print_test "Checking Grafana container..."
+
+if docker ps --format '{{.Names}}' | grep -q "^currency_grafana$"; then
+    pass "Container currency_grafana is running"
+else
+    fail "Container currency_grafana is NOT running"
+fi
+
+HEALTH=$(docker inspect --format='{{.State.Health.Status}}' currency_grafana 2>/dev/null || echo "not-found")
+if [ "$HEALTH" = "healthy" ]; then
+    pass "Container currency_grafana is healthy"
+else
+    fail "Container currency_grafana health status: ${HEALTH}"
+fi
+
+print_test "Testing Grafana API..."
+
+GRAFANA_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:${GRAFANA_PORT:-3000}/api/health)
+
+if [ "$GRAFANA_CODE" = "200" ]; then
+    pass "Grafana API is accessible (HTTP 200)"
+else
+    fail "Grafana API returned HTTP ${GRAFANA_CODE}"
+fi
+
+# ============================================
+# Section 10: Adminer
+# ============================================
+echo ""
+echo -e "${YELLOW}--- Adminer ---${NC}"
+
 print_test "Testing Adminer web interface..."
 
 HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080)
@@ -248,11 +329,36 @@ else
 fi
 
 # ============================================
-# Test 16: Docker volumes
+# Section 11: End-to-end pipeline check
 # ============================================
+echo ""
+echo -e "${YELLOW}--- Pipeline E2E ---${NC}"
+
+print_test "Checking if data exists in ClickHouse..."
+
+ROW_COUNT=$(docker exec currency_clickhouse clickhouse-client --query "SELECT count() FROM currency_data.exchange_rates" 2>/dev/null || echo "0")
+
+if [ "$ROW_COUNT" -gt "0" ]; then
+    pass "ClickHouse has ${ROW_COUNT} exchange rate record(s)"
+
+    LATEST=$(docker exec currency_clickhouse clickhouse-client --query "SELECT base_currency || '/' || quote_currency || ' = ' || toString(rate) || ' (' || toString(timestamp) || ')' FROM currency_data.exchange_rates ORDER BY ingestion_timestamp DESC LIMIT 3" 2>/dev/null)
+    echo -e "      Latest records:"
+    while IFS= read -r line; do
+        echo -e "        $line"
+    done <<< "$LATEST"
+else
+    fail "ClickHouse has 0 records — pipeline may not be running yet"
+fi
+
+# ============================================
+# Section 12: Docker volumes and network
+# ============================================
+echo ""
+echo -e "${YELLOW}--- Docker Resources ---${NC}"
+
 print_test "Checking Docker volumes..."
 
-VOLUMES=("currency_postgres_data" "currency_clickhouse_data" "currency_clickhouse_logs" "currency_rabbitmq_data" "currency_redis_data")
+VOLUMES=("currency_postgres_data" "currency_clickhouse_data" "currency_clickhouse_logs" "currency_rabbitmq_data" "currency_redis_data" "currency_grafana_data")
 for volume in "${VOLUMES[@]}"; do
     if docker volume ls --format '{{.Name}}' | grep -q "^${volume}$"; then
         pass "Volume ${volume} exists"
@@ -261,9 +367,6 @@ for volume in "${VOLUMES[@]}"; do
     fi
 done
 
-# ============================================
-# Test 17: Docker network
-# ============================================
 print_test "Checking Docker network..."
 
 if docker network ls --format '{{.Name}}' | grep -q "^currency_backend$"; then

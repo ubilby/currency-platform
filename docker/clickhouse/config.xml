@@ -21,7 +21,7 @@
     <!-- ============================================ -->
     <!-- Memory & Performance Settings                -->
     <!-- ============================================ -->
-    <max_server_memory_usage_to_ram_ratio>0.7</max_server_memory_usage_to_ram_ratio>
+    <max_server_memory_usage_to_ram_ratio>0.75</max_server_memory_usage_to_ram_ratio>
     <max_concurrent_queries>50</max_concurrent_queries>
     <max_table_size_to_drop>0</max_table_size_to_drop>
     

@@ -1,7 +1,6 @@
 # Environment variables
 .env
 .env.local
-.env.example
 
 # Python
 __pycache__/
@@ -44,3 +43,7 @@ backups/
 tmp/
 temp/
 *.tmp
+
+# Backup files (use git history instead)
+*_org.*
+*_org/

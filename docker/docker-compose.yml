@@ -5,39 +5,39 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: currency_postgres
-
+    
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
       PGDATA: /var/lib/postgresql/data/pgdata
-
+      
     ports:
       - "${POSTGRES_PORT}:5432"
-
+      
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-
+      
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 10s
-
+      
     restart: unless-stopped
-
+    
     deploy:
       resources:
         limits:
           memory: 512M
         reservations:
           memory: 256M
-
+    
     networks:
       - backend
-
+      
     stop_grace_period: 30s
 
   # ============================================
@@ -46,45 +46,45 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:24.11
     container_name: currency_clickhouse
-
+    
     ports:
       - "${CLICKHOUSE_HTTP_PORT}:8123"
       - "${CLICKHOUSE_NATIVE_PORT}:9000"
       - "9363:9363"
-
+      
     volumes:
       - clickhouse_data:/var/lib/clickhouse
       - clickhouse_logs:/var/log/clickhouse-server
       - ./clickhouse/config.xml:/etc/clickhouse-server/config.d/custom-config.xml:ro
       - ./clickhouse/users.xml:/etc/clickhouse-server/users.d/custom-users.xml:ro
       - ./clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
-
+      
     healthcheck:
-      test: ["CMD-SHELL", "clickhouse-client --query 'SELECT 1' || exit 1"]
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 30s
-
+      
     restart: unless-stopped
-
+    
     deploy:
       resources:
         limits:
-          memory: 1G
+          memory: 2G
         reservations:
-          memory: 512M
-
+          memory: 1G
+    
     networks:
       - backend
-
+      
     stop_grace_period: 30s
-
-    # Fix for Mac (M1/M2/M3) — safe to keep on Linux too
+    
     cap_add:
       - SYS_NICE
+      - NET_ADMIN
       - IPC_LOCK
-
+    
     ulimits:
       nofile:
         soft: 262144
@@ -96,41 +96,40 @@ services:
   rabbitmq:
     image: rabbitmq:3.13-management-alpine
     container_name: currency_rabbitmq
-
+    
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
-      # Load definitions via config file, not env var (more reliable)
       RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbitmq_management load_definitions \"/etc/rabbitmq/definitions.json\""
-
+      
     ports:
       - "${RABBITMQ_PORT}:5672"
       - "${RABBITMQ_MANAGEMENT_PORT}:15672"
-
+      
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
       - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
       - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
-
+      
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s
-
+      start_period: 20s
+      
     restart: unless-stopped
-
+    
     deploy:
       resources:
         limits:
           memory: 512M
         reservations:
           memory: 256M
-
+    
     networks:
       - backend
-
+      
     stop_grace_period: 30s
 
   # ============================================
@@ -139,7 +138,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: currency_redis
-
+    
     command: >
       redis-server
       --requirepass ${REDIS_PASSWORD}
@@ -147,32 +146,32 @@ services:
       --maxmemory-policy allkeys-lru
       --appendonly yes
       --appendfsync everysec
-
+    
     ports:
       - "${REDIS_PORT}:6379"
-
+      
     volumes:
       - redis_data:/data
-
+      
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 5s
-
+      
     restart: unless-stopped
-
+    
     deploy:
       resources:
         limits:
           memory: 256M
         reservations:
           memory: 128M
-
+    
     networks:
       - backend
-
+      
     stop_grace_period: 10s
 
   # ============================================
@@ -183,8 +182,7 @@ services:
       context: ../services/ingestion
       dockerfile: Dockerfile
     container_name: currency_ingestion
-    image: currency_ingestion:latest
-
+    
     environment:
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
@@ -197,29 +195,26 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS}
       INGESTION_INTERVAL_SECONDS: ${INGESTION_INTERVAL_SECONDS:-60}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-
+      
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8081/health"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 40s
-
+      start_period: 30s
+      
     restart: unless-stopped
-
+    
     deploy:
       resources:
         limits:
           memory: 256M
         reservations:
           memory: 128M
-
-    ports:
-    - "8081:8081"
-
+    
     networks:
       - backend
-
+    
     depends_on:
       postgres:
         condition: service_healthy
@@ -234,8 +229,7 @@ services:
       context: ../services/worker
       dockerfile: Dockerfile
     container_name: currency_worker
-    image: currency_worker:latest
-
+    
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
@@ -245,18 +239,68 @@ services:
       CLICKHOUSE_NATIVE_PORT: 9000
       CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
-      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-currency_data}
+      CLICKHOUSE_DB: currency_data
       REDIS_HOST: redis
       REDIS_PORT: 6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
-
+      
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8082/health"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 40s
+      start_period: 30s
+      
+    restart: unless-stopped
+    
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+        reservations:
+          memory: 128M
+    
+    networks:
+      - backend
+    
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ============================================
+  # Grafana - Dashboards & Visualization
+  # ============================================
+  grafana:
+    image: grafana/grafana-oss:11.4.0
+    container_name: currency_grafana
+
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
+      GF_SERVER_ROOT_URL: "http://localhost:3000"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/currency.json
+
+    ports:
+      - "${GRAFANA_PORT:-3000}:3000"
+
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
 
     restart: unless-stopped
 
@@ -267,18 +311,11 @@ services:
         reservations:
           memory: 128M
 
-    ports:
-      - "8082:8082"
-
     networks:
       - backend
 
     depends_on:
-      rabbitmq:
-        condition: service_healthy
       clickhouse:
-        condition: service_healthy
-      redis:
         condition: service_healthy
 
   # ============================================
@@ -287,33 +324,33 @@ services:
   adminer:
     image: adminer:latest
     container_name: currency_adminer
-
+    
     environment:
       ADMINER_DEFAULT_SERVER: postgres
       ADMINER_DESIGN: dracula
-
+      
     ports:
       - "${ADMINER_PORT}:8080"
-
+      
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:8080"]
       interval: 10s
       timeout: 5s
       retries: 3
       start_period: 5s
-
+      
     restart: unless-stopped
-
+    
     deploy:
       resources:
         limits:
           memory: 128M
         reservations:
           memory: 64M
-
+    
     networks:
       - backend
-
+      
     depends_on:
       postgres:
         condition: service_healthy
@@ -342,3 +379,5 @@ volumes:
     name: currency_rabbitmq_data
   redis_data:
     name: currency_redis_data
+  grafana_data:
+    name: currency_grafana_data
