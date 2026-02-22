@@ -1,5 +1,8 @@
 """
-Pytest configuration and fixtures for integration tests
+Pytest configuration and fixtures for integration tests.
+
+All credentials are read from environment variables.
+Copy .env.example to .env and set your values before running tests.
 """
 import os
 import pytest
@@ -12,6 +15,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _require_env(key: str) -> str:
+    """Get env var or fail with clear message."""
+    value = os.getenv(key)
+    if not value:
+        pytest.skip(f"Environment variable {key} is not set. Copy .env.example to .env")
+    return value
+
+
 @pytest.fixture(scope="session")
 def postgres_connection():
     """PostgreSQL connection fixture"""
@@ -19,8 +30,8 @@ def postgres_connection():
         host=os.getenv("POSTGRES_HOST", "localhost"),
         port=int(os.getenv("POSTGRES_PORT", "5432")),
         user=os.getenv("POSTGRES_USER", "currency_user"),
-        password=os.getenv("POSTGRES_PASSWORD", "change_me_in_production"),
-        database=os.getenv("POSTGRES_DB", "currency_platform")
+        password=_require_env("POSTGRES_PASSWORD"),
+        database=os.getenv("POSTGRES_DB", "currency_platform"),
     )
     yield conn
     conn.close()
@@ -43,7 +54,7 @@ def clickhouse_client():
         port=int(os.getenv("CLICKHOUSE_NATIVE_PORT", "9000")),
         user=os.getenv("CLICKHOUSE_USER", "default"),
         password=os.getenv("CLICKHOUSE_PASSWORD", ""),
-        database="default"
+        database="default",
     )
     yield client
     client.disconnect()
@@ -55,8 +66,16 @@ def redis_client():
     client = redis.Redis(
         host=os.getenv("REDIS_HOST", "localhost"),
         port=int(os.getenv("REDIS_PORT", "6379")),
-        password=os.getenv("REDIS_PASSWORD", "change_me_in_production"),
-        decode_responses=True
+        password=_require_env("REDIS_PASSWORD"),
+        decode_responses=True,
     )
     yield client
     client.close()
+
+
+@pytest.fixture(scope="session")
+def rabbitmq_auth():
+    """RabbitMQ Management API auth tuple."""
+    user = os.getenv("RABBITMQ_DEFAULT_USER", "currency_user")
+    password = _require_env("RABBITMQ_DEFAULT_PASS")
+    return (user, password)

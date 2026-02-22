@@ -7,7 +7,7 @@
   "users": [
     {
       "name": "currency_user",
-      "password_hash": "",
+      "password": "change_me_in_production",
       "tags": "administrator"
     }
   ],

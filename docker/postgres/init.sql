@@ -1,13 +1,13 @@
 -- ============================================
 -- Currency Platform - PostgreSQL Initialization
 -- ============================================
--- This script run once at first time
+-- This script runs once on first container start
 
 -- Create extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pg_stat_statements";
 
--- Create schemas for tables
+-- Create schemas
 CREATE SCHEMA IF NOT EXISTS metadata;
 CREATE SCHEMA IF NOT EXISTS config;
 
@@ -15,7 +15,7 @@ CREATE SCHEMA IF NOT EXISTS config;
 -- Metadata Schema
 -- ============================================
 
--- Data source table
+-- Data sources table
 CREATE TABLE metadata.data_sources (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     name VARCHAR(100) NOT NULL UNIQUE,
@@ -27,7 +27,7 @@ CREATE TABLE metadata.data_sources (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Configuration currency pair
+-- Currency pairs configuration
 CREATE TABLE metadata.currency_pairs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     base_currency VARCHAR(10) NOT NULL,
@@ -37,7 +37,7 @@ CREATE TABLE metadata.currency_pairs (
     UNIQUE(base_currency, quote_currency)
 );
 
--- Maintaingn ingestion jobs table
+-- Ingestion jobs tracking
 CREATE TABLE metadata.ingestion_jobs (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     source_id UUID REFERENCES metadata.data_sources(id),
@@ -61,11 +61,25 @@ CREATE TABLE config.settings (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- Insert default settings
+-- Default settings
 INSERT INTO config.settings (key, value, description) VALUES
     ('ingestion_interval_seconds', '60', 'How often to fetch new data'),
     ('retention_days', '365', 'How long to keep data in ClickHouse'),
     ('max_retry_attempts', '3', 'Max retries for failed ingestions');
+
+-- ============================================
+-- Seed Data
+-- ============================================
+
+-- MOEX data source
+INSERT INTO metadata.data_sources (name, type, base_url, is_active, priority) VALUES
+    ('moex_iss', 'exchange', 'https://iss.moex.com/iss', true, 1);
+
+-- Initial currency pairs (MOEX CETS board)
+INSERT INTO metadata.currency_pairs (base_currency, quote_currency, is_active) VALUES
+    ('USD', 'RUB', true),
+    ('EUR', 'RUB', true),
+    ('CNY', 'RUB', true);
 
 -- ============================================
 -- Performance indexes
@@ -77,7 +91,7 @@ CREATE INDEX idx_ingestion_jobs_status ON metadata.ingestion_jobs(status);
 CREATE INDEX idx_ingestion_jobs_created ON metadata.ingestion_jobs(created_at DESC);
 
 -- ============================================
--- update_at trigers 
+-- Triggers for updated_at
 -- ============================================
 
 CREATE OR REPLACE FUNCTION update_updated_at_column()
@@ -99,13 +113,12 @@ CREATE TRIGGER update_settings_updated_at
     EXECUTE FUNCTION update_updated_at_column();
 
 -- ============================================
--- Ready!
+-- Done!
 -- ============================================
 
-COMMENT ON SCHEMA metadata IS 'Метаданные источников данных и джобов';
-COMMENT ON SCHEMA config IS 'Конфигурация платформы';
+COMMENT ON SCHEMA metadata IS 'Data sources and ingestion job metadata';
+COMMENT ON SCHEMA config IS 'Platform configuration';
 
--- Show statistic
 SELECT 
     'Initialization completed!' as status,
     COUNT(*) as tables_created

@@ -7,6 +7,15 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m' # No Color
 
+# Load credentials from .env
+if [ -f .env ]; then
+    export $(grep -v '^#' .env | xargs)
+fi
+
+RABBITMQ_USER="${RABBITMQ_DEFAULT_USER:-currency_user}"
+RABBITMQ_PASS="${RABBITMQ_DEFAULT_PASS}"
+REDIS_PASS="${REDIS_PASSWORD}"
+
 # Test counters
 PASSED=0
 FAILED=0
@@ -66,7 +75,7 @@ done
 # ============================================
 print_test "Testing PostgreSQL connectivity..."
 
-if docker exec currency_postgres pg_isready -U currency_user -d currency_platform > /dev/null 2>&1; then
+if docker exec currency_postgres pg_isready -U "${POSTGRES_USER:-currency_user}" -d "${POSTGRES_DB:-currency_platform}" > /dev/null 2>&1; then
     pass "PostgreSQL is accepting connections"
 else
     fail "PostgreSQL is NOT accepting connections"
@@ -77,7 +86,7 @@ fi
 # ============================================
 print_test "Checking PostgreSQL schemas..."
 
-SCHEMAS=$(docker exec currency_postgres psql -U currency_user -d currency_platform -t -c "SELECT schema_name FROM information_schema.schemata WHERE schema_name IN ('metadata', 'config');" 2>/dev/null | tr -d '[:space:]')
+SCHEMAS=$(docker exec currency_postgres psql -U "${POSTGRES_USER:-currency_user}" -d "${POSTGRES_DB:-currency_platform}" -t -c "SELECT schema_name FROM information_schema.schemata WHERE schema_name IN ('metadata', 'config');" 2>/dev/null | tr -d '[:space:]')
 
 if [[ "$SCHEMAS" == *"metadata"* ]] && [[ "$SCHEMAS" == *"config"* ]]; then
     pass "PostgreSQL schemas (metadata, config) exist"
@@ -90,7 +99,7 @@ fi
 # ============================================
 print_test "Checking PostgreSQL tables..."
 
-TABLES=$(docker exec currency_postgres psql -U currency_user -d currency_platform -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema IN ('metadata', 'config');" 2>/dev/null | tr -d '[:space:]')
+TABLES=$(docker exec currency_postgres psql -U "${POSTGRES_USER:-currency_user}" -d "${POSTGRES_DB:-currency_platform}" -t -c "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema IN ('metadata', 'config');" 2>/dev/null | tr -d '[:space:]')
 
 if [ "$TABLES" -ge "4" ]; then
     pass "PostgreSQL has ${TABLES} tables in metadata/config schemas"
@@ -160,7 +169,7 @@ fi
 # ============================================
 print_test "Testing RabbitMQ Management API..."
 
-HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -u currency_user:change_me_in_production http://localhost:15672/api/overview)
+HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -u "${RABBITMQ_USER}:${RABBITMQ_PASS}" http://localhost:15672/api/overview)
 
 if [ "$HTTP_CODE" = "200" ]; then
     pass "RabbitMQ Management API is accessible (HTTP 200)"
@@ -173,7 +182,7 @@ fi
 # ============================================
 print_test "Checking RabbitMQ exchanges..."
 
-EXCHANGES=$(curl -s -u currency_user:change_me_in_production http://localhost:15672/api/exchanges/%2F 2>/dev/null)
+EXCHANGES=$(curl -s -u "${RABBITMQ_USER}:${RABBITMQ_PASS}" http://localhost:15672/api/exchanges/%2F 2>/dev/null)
 
 if echo "$EXCHANGES" | grep -q "currency.exchange"; then
     pass "RabbitMQ exchange 'currency.exchange' exists"
@@ -183,7 +192,7 @@ fi
 
 print_test "Checking RabbitMQ queues..."
 
-QUEUES=$(curl -s -u currency_user:change_me_in_production http://localhost:15672/api/queues/%2F 2>/dev/null)
+QUEUES=$(curl -s -u "${RABBITMQ_USER}:${RABBITMQ_PASS}" http://localhost:15672/api/queues/%2F 2>/dev/null)
 
 if echo "$QUEUES" | grep -q "currency.rates.ingest"; then
     pass "RabbitMQ queue 'currency.rates.ingest' exists"
@@ -202,7 +211,7 @@ fi
 # ============================================
 print_test "Testing Redis connectivity..."
 
-REDIS_PONG=$(docker exec currency_redis redis-cli -a change_me_in_production ping 2>/dev/null)
+REDIS_PONG=$(docker exec currency_redis redis-cli -a "${REDIS_PASS}" ping 2>/dev/null)
 
 if [ "$REDIS_PONG" = "PONG" ]; then
     pass "Redis is responding to PING"
@@ -215,9 +224,9 @@ fi
 # ============================================
 print_test "Testing Redis read/write..."
 
-docker exec currency_redis redis-cli -a change_me_in_production SET smoke_test "ok" > /dev/null 2>&1
-REDIS_VALUE=$(docker exec currency_redis redis-cli -a change_me_in_production GET smoke_test 2>/dev/null)
-docker exec currency_redis redis-cli -a change_me_in_production DEL smoke_test > /dev/null 2>&1
+docker exec currency_redis redis-cli -a "${REDIS_PASS}" SET smoke_test "ok" > /dev/null 2>&1
+REDIS_VALUE=$(docker exec currency_redis redis-cli -a "${REDIS_PASS}" GET smoke_test 2>/dev/null)
+docker exec currency_redis redis-cli -a "${REDIS_PASS}" DEL smoke_test > /dev/null 2>&1
 
 if [ "$REDIS_VALUE" = "ok" ]; then
     pass "Redis read/write works"

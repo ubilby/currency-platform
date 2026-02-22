@@ -1,0 +1,78 @@
+{
+  "vhosts": [
+    {
+      "name": "/"
+    }
+  ],
+  "users": [
+    {
+      "name": "currency_user",
+      "password_hash": "",
+      "tags": "administrator"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "currency_user",
+      "vhost": "/",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "exchanges": [
+    {
+      "name": "currency.exchange",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false
+    },
+    {
+      "name": "currency.dlx",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false
+    }
+  ],
+  "queues": [
+    {
+      "name": "currency.rates.ingest",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "currency.dlx",
+        "x-dead-letter-routing-key": "rates.failed",
+        "x-message-ttl": 300000,
+        "x-max-length": 100000
+      }
+    },
+    {
+      "name": "currency.rates.failed",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 604800000
+      }
+    }
+  ],
+  "bindings": [
+    {
+      "source": "currency.exchange",
+      "vhost": "/",
+      "destination": "currency.rates.ingest",
+      "destination_type": "queue",
+      "routing_key": "rates.#"
+    },
+    {
+      "source": "currency.dlx",
+      "vhost": "/",
+      "destination": "currency.rates.failed",
+      "destination_type": "queue",
+      "routing_key": "rates.failed"
+    }
+  ]
+}
