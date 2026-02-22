@@ -182,6 +182,9 @@ services:
       context: ../services/ingestion
       dockerfile: Dockerfile
     container_name: currency_ingestion
+
+    ports:
+      - "8081:8081"
     
     environment:
       POSTGRES_HOST: postgres
@@ -229,7 +232,10 @@ services:
       context: ../services/worker
       dockerfile: Dockerfile
     container_name: currency_worker
-    
+
+    ports:
+      - "8082:8082"
+
     environment:
       RABBITMQ_HOST: rabbitmq
       RABBITMQ_PORT: 5672
