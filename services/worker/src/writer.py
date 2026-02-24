@@ -1,7 +1,7 @@
 """
 ClickHouse writer for currency exchange rates.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from clickhouse_driver import Client
@@ -37,10 +37,19 @@ class ClickHouseWriter:
             log.info("clickhouse_disconnected")
 
     def insert_rate(self, message: dict) -> None:
-        """Insert a single rate record into exchange_rates."""
+        """Insert a single rate record into exchange_rates.
+
+        Timestamps are expected in UTC. If timezone-aware,
+        we convert to UTC and strip tzinfo for ClickHouse
+        (which stores DateTime64 as UTC internally).
+        """
         ts = message["timestamp"]
         if isinstance(ts, str):
             ts = datetime.fromisoformat(ts)
+
+        # Normalize to naive UTC for ClickHouse
+        if ts.tzinfo is not None:
+            ts = ts.astimezone(timezone.utc).replace(tzinfo=None)
 
         rate = Decimal(str(message["rate"]))
         volume = None

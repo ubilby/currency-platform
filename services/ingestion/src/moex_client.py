@@ -6,8 +6,12 @@ Board CETS tickers:
   - USD000UTSTOM  → USD/RUB
   - EUR_RUB__TOM  → EUR/RUB
   - CNYRUB_TOM    → CNY/RUB
+
+IMPORTANT: MOEX returns timestamps in Moscow time (UTC+3)
+without timezone info. We convert everything to UTC before
+publishing to RabbitMQ.
 """
-from datetime import datetime
+from datetime import datetime, timezone, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
@@ -24,6 +28,9 @@ from src.logger import get_logger
 from src.models import MoexTicker, RateMessage
 
 log = get_logger(__name__)
+
+# Moscow timezone (UTC+3), used by MOEX ISS API
+MSK = timezone(timedelta(hours=3))
 
 
 class MoexApiError(Exception):
@@ -139,7 +146,11 @@ class MoexClient:
     def _row_to_message(
         self, row: dict, ticker: MoexTicker
     ) -> Optional[RateMessage]:
-        """Convert a row dict to RateMessage."""
+        """Convert a row dict to RateMessage.
+
+        MOEX SYSTIME and UPDATETIME are in Moscow time (UTC+3).
+        We attach MSK timezone info, then convert to UTC.
+        """
         last = row.get("LAST")
         if last is None:
             log.warning("moex_null_rate", secid=ticker.secid)
@@ -151,15 +162,18 @@ class MoexClient:
             log.warning("moex_invalid_rate", secid=ticker.secid, raw=last)
             return None
 
-        # Parse timestamp from SYSTIME (server time) or UPDATETIME
+        # Parse timestamp: MOEX returns Moscow time (UTC+3) without tzinfo
         systime = row.get("SYSTIME") or row.get("UPDATETIME")
         if systime:
             try:
-                ts = datetime.fromisoformat(str(systime))
+                naive = datetime.fromisoformat(str(systime))
+                # Attach Moscow timezone, then convert to UTC
+                msk_aware = naive.replace(tzinfo=MSK)
+                ts = msk_aware.astimezone(timezone.utc)
             except ValueError:
-                ts = datetime.utcnow()
+                ts = datetime.now(timezone.utc)
         else:
-            ts = datetime.utcnow()
+            ts = datetime.now(timezone.utc)
 
         volume = None
         vol_raw = row.get("VOLTODAY")

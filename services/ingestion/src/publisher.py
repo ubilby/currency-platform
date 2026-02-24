@@ -2,7 +2,7 @@
 RabbitMQ publisher for rate messages.
 """
 import json
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
 
 import pika
@@ -16,7 +16,11 @@ log = get_logger(__name__)
 
 
 class DecimalEncoder(json.JSONEncoder):
-    """JSON encoder that handles Decimal and datetime types."""
+    """JSON encoder that handles Decimal and datetime types.
+
+    Datetimes are serialized as ISO 8601 strings.
+    If timezone-aware, the offset is included (e.g. +00:00).
+    """
 
     def default(self, obj):
         if isinstance(obj, Decimal):
@@ -81,6 +85,11 @@ class RabbitPublisher:
         body = json.dumps(message.model_dump(), cls=DecimalEncoder)
         routing_key = message.routing_key()
 
+        # Use UTC epoch for AMQP timestamp property
+        ts_epoch = message.timestamp
+        if ts_epoch.tzinfo is None:
+            ts_epoch = ts_epoch.replace(tzinfo=timezone.utc)
+
         self._channel.basic_publish(
             exchange=settings.rabbitmq_exchange,
             routing_key=routing_key,
@@ -88,7 +97,7 @@ class RabbitPublisher:
             properties=pika.BasicProperties(
                 content_type="application/json",
                 delivery_mode=2,  # persistent
-                timestamp=int(message.timestamp.timestamp()),
+                timestamp=int(ts_epoch.timestamp()),
             ),
         )
         log.debug(
