@@ -1,0 +1,82 @@
+name: Build and Push Docker Images
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - 'services/**'
+      - '.github/workflows/build-images.yml'
+
+permissions:
+  contents: read
+  packages: write # Нужно для автоматического пуша в ghcr.io
+
+jobs:
+  # Шаг 1: Определяем, какой именно сервис изменился, чтобы не собирать лишнее
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ingestion: ${{ steps.filter.outputs.ingestion }}
+      worker: ${{ steps.filter.outputs.worker }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            ingestion:
+              - 'services/ingestion/**'
+            worker:
+              - 'services/worker/**'
+
+  # Шаг 2: Собираем и пушим только изменившиеся сервисы
+  build:
+    needs: changes
+    if: ${{ needs.changes.outputs.ingestion == 'true' || needs.changes.outputs.worker == 'true' }}
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [ingestion, worker]
+    steps:
+      # Пропускаем сервис, если в нем не было изменений
+      - name: Check if service changed
+        if: needs.changes.outputs[matrix.service] != 'true'
+        run: echo "No changes in ${{ matrix.service }}, skipping..."
+
+      - name: Checkout repository
+        if: needs.changes.outputs[matrix.service] == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        if: needs.changes.outputs[matrix.service] == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: needs.changes.outputs[matrix.service] == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata (tags, labels)
+        if: needs.changes.outputs[matrix.service] == 'true'
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}-${{ matrix.service }}
+          tags: |
+            type=sha,prefix=
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        if: needs.changes.outputs[matrix.service] == 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./services/${{ matrix.service }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Кэширование слоев для быстрой сборки и экономии минут
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

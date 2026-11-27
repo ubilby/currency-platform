@@ -33,6 +33,7 @@ Thumbs.db
 .coverage
 htmlcov/
 *.cover
+logs.txt
 
 # Database dumps
 *.sql.gz
